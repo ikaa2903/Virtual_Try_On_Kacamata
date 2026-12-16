@@ -21,6 +21,14 @@ from fungsi import (
     siapkan_bingkai,
 )
 
+# kamera WebRTC seperti projek pertama. Kalau library-nya diblokir (Windows), pakai OpenCV.
+try:
+    from kamera import PemrosesKamera, WebRtcMode, webrtc_streamer
+
+    PAKAI_WEBRTC = True
+except ImportError:
+    PAKAI_WEBRTC = False
+
 NAMA_WAJAH = {"heart": "Hati", "oblong": "Lonjong", "round": "Bulat"}
 NAMA_GAYA = {
     "round": "Bulat",
@@ -36,7 +44,6 @@ ATURAN = {
     "oblong": (["round", "aviator", "wayfarer"], ["square", "cat-eye"]),
     "round": (["rectangular", "square", "wayfarer"], ["cat-eye", "aviator"]),
 }
-DI_CLOUD = Path("/mount/src").exists()  # folder khas Streamlit Cloud
 WARNA = {"baik": "#4F8A5B", "sedang": "#C48A2C", "buruk": "#B5483A"}
 IKON = {"baik": "✓", "sedang": "!", "buruk": "✕"}
 
@@ -147,15 +154,15 @@ def pilih(nama):
     st.session_state.dipilih_sendiri = True
 
 
-def ambil_jepretan():
-    if st.session_state.get("frame") is not None:
-        st.session_state.jepretan = st.session_state.frame
-
-
 def ulang_kamera():
     """Buang foto lama supaya kamera menyala lagi."""
     st.session_state.pop("jepretan", None)
     st.session_state.pop("frame", None)
+
+
+def ambil_jepretan():
+    if st.session_state.get("frame") is not None:
+        st.session_state.jepretan = st.session_state.frame
 
 
 detektor, paket, katalog_dasar = muat()
@@ -177,12 +184,9 @@ with kanan:
 with panel:
     with st.container(border=True, key="kartu_foto"):
         kepala_kartu("Foto wajah", "Tampak depan, cahaya merata, tanpa kacamata")
-        pilihan_sumber = ["Unggah", "Kamera (jepret)"]
-        if not DI_CLOUD:  # server cloud tidak punya webcam
-            pilihan_sumber.append("Kamera langsung")
         sumber = st.radio(
             "Sumber foto",
-            pilihan_sumber,
+            ["Unggah", "Kamera (jepret)", "Kamera langsung"],
             key="sumber",
             horizontal=True,
             label_visibility="collapsed",
@@ -299,13 +303,59 @@ def pemilih_bingkai(peluang=None):
 kamera_menyala = (
     sumber == "Kamera langsung" and st.session_state.get("jepretan") is None
 )
-if not kamera_menyala:
+if not kamera_menyala or PAKAI_WEBRTC:
     tutup_kamera()
 
 foto = None
 if sumber == "Kamera langsung":
     if kamera_menyala:
         bingkai = katalog[st.session_state.pilihan]["gambar"]
+        with kanan:
+            kartu(
+                '<h4>Kamera langsung</h4><p class="muted">Izinkan akses kamera, hadapkan wajah '
+                'lurus, lalu klik "Analisis wajah".</p>'
+            )
+
+        if PAKAI_WEBRTC:  # tekan START untuk menyalakan
+            with kiri:
+                ctx = webrtc_streamer(
+                    key="tryon-live",
+                    mode=WebRtcMode.SENDRECV,
+                    video_processor_factory=PemrosesKamera,
+                    media_stream_constraints={
+                        "video": {
+                            "width": {"ideal": 640},
+                            "height": {"ideal": 480},
+                            "frameRate": {"ideal": 20, "max": 24},
+                        },
+                        "audio": False,
+                    },
+                    rtc_configuration={
+                        "iceServers": [
+                            {"urls": ["stun:stun.l.google.com:19302"]},
+                            {"urls": ["stun:stun1.l.google.com:19302"]},
+                            {"urls": ["stun:stun.cloudflare.com:3478"]},
+                        ]
+                    },
+                    async_processing=True,
+                )
+                pemroses = ctx.video_processor  # kosong sebelum START
+                if pemroses:
+                    pemroses.bingkai, pemroses.skala, pemroses.geser = (
+                        bingkai,
+                        skala,
+                        geser,
+                    )
+                if st.button("Analisis wajah", type="primary", width="stretch"):
+                    if pemroses and pemroses.foto_terakhir is not None:
+                        st.session_state.jepretan = pemroses.foto_terakhir
+                        st.rerun()
+                    st.warning("Belum ada gambar. Tekan START dan tunggu video muncul.")
+                kontrol_bingkai()
+            pemilih_bingkai()
+            st.stop()
+
+        # cadangan: OpenCV, membuka webcam komputer ini
         with kiri:
             layar = st.empty()
             st.button(
@@ -315,20 +365,13 @@ if sumber == "Kamera langsung":
                 on_click=ambil_jepretan,
             )
             kontrol_bingkai()
-        with kanan:
-            kartu(
-                '<h4>Kamera langsung</h4><p class="muted">Hadapkan wajah lurus ke kamera. '
-                'Atur bingkai, lalu klik "Analisis wajah".</p>'
-            )
         pemilih_bingkai()
         kamera = buka_kamera()
         st.session_state.kamera_terbuka = True
         while True:  # berhenti sendiri saat ada tombol atau slider yang dipakai
             berhasil, gambar = kamera.read()
             if not berhasil:
-                layar.error(
-                    "Kamera tidak bisa dibuka. Tutup aplikasi lain yang memakai kamera."
-                )
+                layar.error("Kamera tidak bisa dibuka.")
                 tutup_kamera()
                 break
             # dicerminkan, lalu urutan warna BGR diubah ke RGB
@@ -339,7 +382,7 @@ if sumber == "Kamera langsung":
                 frame = pasang_kacamata(frame, titik, bingkai, skala, geser)
             tampilkan(frame, layar, 640)
         st.stop()
-    foto = st.session_state.get("jepretan")
+    foto = st.session_state.jepretan
     with kiri:
         st.button("Ambil ulang dari kamera", on_click=ulang_kamera)
 elif berkas:
