@@ -1,0 +1,119 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font-family: sans-serif; color: #3E2C21; }
+  canvas { width: 100%; border-radius: 14px; background: #F7F1EA; }
+  button { width: 100%; padding: 12px; margin-top: 8px; border: 0; border-radius: 10px;
+           background: #6F4E37; color: white; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #status { font-size: 13px; margin: 6px 0; }
+</style>
+</head>
+<body>
+<canvas id="layar" width="640" height="480"></canvas>
+<button id="tombol" disabled>Analisis wajah</button>
+<div id="status">Menyiapkan kamera...</div>
+
+<script type="module">
+// Kamera langsung yang berjalan di browser. Video tidak dikirim ke server.
+const VERSI = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+const layar = document.getElementById("layar");
+const gambar = layar.getContext("2d");
+const bersih = document.createElement("canvas");      // foto tanpa kacamata, untuk dianalisis
+const tombol = document.getElementById("tombol");
+const status = document.getElementById("status");
+const video = document.createElement("video");
+video.muted = true;
+video.playsInline = true;
+
+const kacamata = new Image();
+let skala = 1.0, geser = 0.02;
+
+// ---------- hubungan dengan Streamlit ----------
+function kirim(type, data) {
+  window.parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+}
+function aturTinggi() {
+  kirim("streamlit:setFrameHeight", { height: document.body.scrollHeight + 8 });
+}
+window.addEventListener("message", (e) => {
+  if (e.data.type !== "streamlit:render") return;
+  const a = e.data.args;                              // dikirim dari app.py
+  if (kacamata.src !== a.bingkai) kacamata.src = a.bingkai;
+  skala = a.skala;
+  geser = a.geser;
+  aturTinggi();
+});
+kirim("streamlit:componentReady", { apiVersion: 1 });
+new ResizeObserver(aturTinggi).observe(document.body);
+
+// ---------- tempel kacamata (rumusnya sama dengan pasang_kacamata di fungsi.py) ----------
+function tempel(titik) {
+  const p = (i) => [titik[i].x * layar.width, titik[i].y * layar.height];
+  const [mx1, my1] = p(33), [mx2, my2] = p(263);      // sudut luar mata
+  const [px1, py1] = p(127), [px2, py2] = p(356);     // pelipis
+  const miring = Math.atan2(my2 - my1, mx2 - mx1);
+  const lebarWajah = Math.hypot(px2 - px1, py2 - py1);
+  const lebar = lebarWajah * skala;
+  const tinggi = lebar * kacamata.height / kacamata.width;
+  const x = (mx1 + mx2) / 2 - geser * lebarWajah * Math.sin(miring);
+  const y = (my1 + my2) / 2 + geser * lebarWajah * Math.cos(miring);
+  gambar.save();
+  gambar.translate(x, y);
+  gambar.rotate(miring);
+  gambar.drawImage(kacamata, -lebar / 2, -tinggi / 2, lebar, tinggi);
+  gambar.restore();
+}
+
+async function mulai() {
+  try {
+    const aliran = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+    video.srcObject = aliran;
+    await video.play();
+    status.textContent = "Memuat pendeteksi wajah...";
+
+    const vision = await import(VERSI + "/vision_bundle.mjs");
+    const berkas = await vision.FilesetResolver.forVisionTasks(VERSI + "/wasm");
+    const detektor = await vision.FaceLandmarker.createFromOptions(berkas, {
+      baseOptions: { modelAssetPath: MODEL }, runningMode: "VIDEO", numFaces: 1,
+    });
+
+    layar.width = bersih.width = video.videoWidth;
+    layar.height = bersih.height = video.videoHeight;
+    tombol.disabled = false;
+    aturTinggi();
+
+    function putar() {
+      // dicerminkan supaya terasa seperti bercermin
+      const b = bersih.getContext("2d");
+      b.setTransform(-1, 0, 0, 1, bersih.width, 0);
+      b.drawImage(video, 0, 0);
+      gambar.drawImage(bersih, 0, 0);
+      const hasil = detektor.detectForVideo(bersih, performance.now());
+      const adaWajah = hasil.faceLandmarks.length > 0;
+      if (adaWajah && kacamata.complete && kacamata.width) tempel(hasil.faceLandmarks[0]);
+      status.textContent = adaWajah ? "Wajah terdeteksi." : "Hadapkan wajah ke kamera.";
+      requestAnimationFrame(putar);
+    }
+    putar();
+  } catch (galat) {
+    status.textContent = "Kamera gagal dibuka: " + galat.message +
+                         ". Izinkan akses kamera di browser, lalu muat ulang halaman.";
+    aturTinggi();
+  }
+}
+
+tombol.onclick = () => {
+  const foto = bersih.toDataURL("image/jpeg", 0.92);
+  video.srcObject.getTracks().forEach((t) => t.stop());   // matikan webcam
+  kirim("streamlit:setComponentValue", { value: foto, dataType: "json" });
+};
+
+mulai();
+</script>
+</body>
+</html>
