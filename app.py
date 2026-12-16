@@ -21,15 +21,6 @@ from fungsi import (
     siapkan_bingkai,
 )
 
-# di cloud: kamera browser (WebRTC). Kalau library-nya tidak bisa dimuat (misalnya diblokir
-# Windows), otomatis memakai OpenCV, yang hanya bisa membuka kamera komputer sendiri.
-try:
-    from kamera import PemrosesKamera, WebRtcMode, webrtc_streamer
-
-    PAKAI_WEBRTC = True
-except ImportError:
-    PAKAI_WEBRTC = False
-
 NAMA_WAJAH = {"heart": "Hati", "oblong": "Lonjong", "round": "Bulat"}
 NAMA_GAYA = {
     "round": "Bulat",
@@ -45,6 +36,7 @@ ATURAN = {
     "oblong": (["round", "aviator", "wayfarer"], ["square", "cat-eye"]),
     "round": (["rectangular", "square", "wayfarer"], ["cat-eye", "aviator"]),
 }
+DI_CLOUD = Path("/mount/src").exists()  # folder khas Streamlit Cloud
 WARNA = {"baik": "#4F8A5B", "sedang": "#C48A2C", "buruk": "#B5483A"}
 IKON = {"baik": "✓", "sedang": "!", "buruk": "✕"}
 
@@ -185,9 +177,12 @@ with kanan:
 with panel:
     with st.container(border=True, key="kartu_foto"):
         kepala_kartu("Foto wajah", "Tampak depan, cahaya merata, tanpa kacamata")
+        pilihan_sumber = ["Unggah", "Kamera (jepret)"]
+        if not DI_CLOUD:  # server cloud tidak punya webcam
+            pilihan_sumber.append("Kamera langsung")
         sumber = st.radio(
             "Sumber foto",
-            ["Unggah", "Kamera (jepret)", "Kamera langsung"],
+            pilihan_sumber,
             key="sumber",
             horizontal=True,
             label_visibility="collapsed",
@@ -309,36 +304,6 @@ if not kamera_menyala:
 
 foto = None
 if sumber == "Kamera langsung":
-    if kamera_menyala and PAKAI_WEBRTC:
-        with kiri:
-            ctx = webrtc_streamer(
-                key="live",
-                mode=WebRtcMode.SENDRECV,
-                video_processor_factory=PemrosesKamera,
-                desired_playing_state=True,  # langsung menyala
-                rtc_configuration={
-                    "iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]
-                },
-                media_stream_constraints={
-                    "video": {"width": {"ideal": 640}},
-                    "audio": False,
-                },
-                async_processing=True,
-            )
-            pemroses = ctx.video_processor  # kosong sampai kamera tersambung
-            if pemroses:
-                pemroses.bingkai = katalog[st.session_state.pilihan]["gambar"]
-                pemroses.skala, pemroses.geser = skala, geser
-            if st.button("Analisis wajah", type="primary", width="stretch"):
-                if pemroses and pemroses.foto_terakhir is not None:
-                    st.session_state.jepretan = pemroses.foto_terakhir
-                    st.rerun()
-                st.warning(
-                    "Video belum muncul. Izinkan akses kamera, lalu tunggu sebentar."
-                )
-            kontrol_bingkai()
-        pemilih_bingkai()
-        st.stop()
     if kamera_menyala:
         bingkai = katalog[st.session_state.pilihan]["gambar"]
         with kiri:
