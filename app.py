@@ -297,7 +297,6 @@ if sumber == "Kamera langsung":
                 key=f"kamera_{st.session_state.get('sesi_kamera', 0)}",
                 default=None,
             )
-            kontrol_bingkai()
         if jepretan:  # tombol "Analisis wajah" di bawah video ditekan
             isi = base64.b64decode(jepretan.split(",")[1])
             st.session_state.jepretan = np.array(buka_gambar(isi, "RGB"))
@@ -307,7 +306,9 @@ if sumber == "Kamera langsung":
                 '<h4>Kamera langsung</h4><p class="muted">Izinkan akses kamera, hadapkan wajah '
                 'lurus, lalu klik "Analisis wajah".</p>'
             )
-        pemilih_bingkai()
+        with kiri:
+            kontrol_bingkai()
+            pemilih_bingkai()
         st.stop()
     foto = st.session_state.jepretan
     with kiri:
@@ -322,7 +323,7 @@ if foto is None:
                 '<div class="kosong"><b>Belum ada foto</b><span>Unggah foto wajah tampak depan '
                 "untuk mencoba bingkai dan melihat skor kecocokannya.</span></div>"
             )
-    pemilih_bingkai()
+        pemilih_bingkai()
     st.stop()
 
 # =================== analisis wajah ===================
@@ -434,7 +435,8 @@ with kanan:
             f'{len(paket["fitur"])} fitur<br>Ukuran foto {foto.shape[1]} × {foto.shape[0]} px</p>'
         )
 
-pemilih_bingkai(peluang)
+with kiri:  # katalog langsung di bawah penyesuaian, supaya tidak ada celah kosong
+    pemilih_bingkai(peluang)
 html(
     '<div class="jejak">Rekomendasi berdasarkan bentuk wajah, bukan pengganti saran optisi.</div>'
 )
