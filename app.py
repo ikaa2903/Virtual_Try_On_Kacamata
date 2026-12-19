@@ -31,10 +31,12 @@ NAMA_GAYA = {
     "wayfarer": "Wayfarer",
 }
 # aturan gaya: bentuk wajah -> (sangat cocok, cukup cocok)
+# sangat cocok = gaya yang disarankan minimal 2 sumber, cukup cocok = 1 sumber
+# sumber: Fitria dkk. 2025, Kurniawan dkk. 2026, Ramadhan dkk. 2024, panduan URMC
 ATURAN = {
-    "heart": (["round", "aviator"], ["wayfarer", "rectangular"]),
-    "oblong": (["round", "aviator", "wayfarer"], ["square", "cat-eye"]),
-    "round": (["rectangular", "square", "wayfarer"], ["cat-eye", "aviator"]),
+    "heart": (["round", "aviator", "cat-eye"], ["square", "wayfarer"]),
+    "oblong": (["round", "square"], ["rectangular", "aviator", "cat-eye"]),
+    "round": (["rectangular", "square", "cat-eye"], ["aviator"]),
 }
 # kamera langsung yang berjalan di browser (folder kamera_web)
 kamera_langsung = components.declare_component(
